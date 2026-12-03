@@ -225,6 +225,70 @@ function wallCollide(f){
     }
   }
 }
+// ---------- windmills ----------
+// rarer-than-nothing spinning black cross: same 1 in 2500 per fish spawn as a maze (add ?mill=N for N times more).
+// a windmill turns at a steady speed and is unstoppable, so it whacks passing shiners away. (?mill=N like ?maze=N)
+const MILLK=Math.max(1,parseFloat(new URLSearchParams(location.search).get('mill'))||1);
+const MILL_P=Math.min(1,MILLK/2500);
+const MILL_GAP=4;   // min chunk distance between windmill centres
+const mills=[],millStore=new Map();
+function makeMill(cx,cy,rnd){
+  const len=250+rnd()*90,th=34,nb=rnd()<0.25?3:2;   // half-length of each bar, bar thickness, number of bars (2 = four blades)
+  const w=(0.5+rnd()*0.4)*(rnd()<0.5?-1:1);          // rad/s, steady
+  const m={cx,cy,x:(cx+0.5)*C,y:(cy+0.5)*C,len,th,nb,w,a:rnd()*6.2831853};
+  m.rad=len+th;mills.push(m);millStore.set(cx+','+cy,m);return m;
+}
+function inMill(x,y,pad){
+  for(const m of millStore.values()){const dx=x-m.x,dy=y-m.y,r=m.rad+pad;if(dx*dx+dy*dy<r*r)return true;}
+  return false;
+}
+function nearLoadedMill(x,y,pad){
+  for(const m of mills){const dx=x-m.x,dy=y-m.y,r=m.rad+pad;if(dx*dx+dy*dy<r*r)return m;}
+  return null;
+}
+function millCollide(f){
+  for(const m of mills){
+    const R=m.rad+f.R,ddx=f.x-m.x,ddy=f.y-m.y;
+    if(ddx*ddx+ddy*ddy>R*R)continue;
+    const hh=m.th/2;
+    for(let pass=0;pass<3;pass++){
+      placeCircles(f);
+      let best=0,nx=0,ny=0,px=0,py=0;
+      for(let j=0;j<m.nb;j++){
+        const ang=m.a+j*Math.PI/m.nb,co=Math.cos(ang),si=Math.sin(ang);
+        for(let i=0;i<f.cr.length;i++){
+          const rx=f.cx[i]-m.x,ry=f.cy[i]-m.y,r=f.cr[i];
+          const lx=rx*co+ry*si,ly=-rx*si+ry*co;
+          const qx=lx<-m.len?-m.len:lx>m.len?m.len:lx,qy=ly<-hh?-hh:ly>hh?hh:ly;
+          const dx=lx-qx,dy=ly-qy,d2=dx*dx+dy*dy;
+          if(d2>=r*r)continue;
+          let pen,ux,uy;
+          if(d2>1e-9){const d=Math.sqrt(d2);pen=r-d;ux=dx/d;uy=dy/d;}
+          else{
+            const l=lx+m.len,rt=m.len-lx,t=ly+hh,b=hh-ly,mn=Math.min(l,rt,t,b);
+            if(mn===l){ux=-1;uy=0;}else if(mn===rt){ux=1;uy=0;}else if(mn===t){ux=0;uy=-1;}else{ux=0;uy=1;}
+            pen=r+mn;
+          }
+          if(pen>best){best=pen;nx=ux*co-uy*si;ny=ux*si+uy*co;px=m.x+qx*co-qy*si;py=m.y+qx*si+qy*co;}
+        }
+      }
+      if(best<=0.01)break;
+      f.x+=nx*best;f.y+=ny*best;
+      const r1x=px-f.x,r1y=py-f.y,im=1/f.m;
+      // velocity of the fish's contact point relative to the moving blade surface
+      const vcx=f.vx-f.w*r1y+m.w*(py-m.y),vcy=f.vy+f.w*r1x-m.w*(px-m.x),vn=vcx*nx+vcy*ny;
+      if(vn>=0)continue;
+      const c1=r1x*ny-r1y*nx;
+      const jn=-(1+E)*vn/(im+c1*c1/f.I);
+      f.vx+=jn*nx*im;f.vy+=jn*ny*im;f.w+=SPINK*jn*c1/f.I;
+      const tx=-ny,ty=nx,vt=vcx*tx+vcy*ty,d1=r1x*ty-r1y*tx;
+      let jt=-vt/(im+d1*d1/f.I);const mx=MU*jn;
+      if(jt>mx)jt=mx;else if(jt<-mx)jt=-mx;
+      f.vx+=jt*tx*im;f.vy+=jt*ty*im;f.w+=SPINK*jt*d1/f.I;
+      if(f.w>MAXW)f.w=MAXW;else if(f.w<-MAXW)f.w=-MAXW;
+    }
+  }
+}
 function overlapsAny(f){
   for(const g of fish){
     const dx=f.x-g.x,dy=f.y-g.y,r=(f.L+g.L)*0.5*0.95;
@@ -240,20 +304,39 @@ function spawnChunk(cx,cy){
   // which leaves at least ~1500 units of open water between any two of them
   let blocked=false;
   for(const m of mazeStore.values())if(Math.max(Math.abs(m.cx-cx),Math.abs(m.cy-cy))<MAZE_GAP){blocked=true;break;}
+  for(const m of millStore.values())if(Math.max(Math.abs(m.cx-cx),Math.abs(m.cy-cy))<3){blocked=true;break;}
+  let madeMaze=false;
   for(let i=0;i<n&&!blocked;i++){
     if(mr()<MAZE_P){
       const m=makeMaze(cx,cy,mr);
       const out=g=>g!==sel&&g.x>m.x0-g.R&&g.x<m.x0+m.w+g.R&&g.y>m.y0-g.R&&g.y<m.y0+m.h+g.R;
       fish=fish.filter(g=>!out(g));
       for(const [k,arr] of store)store.set(k,arr.filter(g=>!out(g)));
+      madeMaze=true;
       break;
+    }
+  }
+  // windmills: own random stream (so mazes and fish layout are unchanged), keep clear of other windmills and mazes
+  if(!madeMaze){
+    let mb=false;
+    for(const m of millStore.values())if(Math.max(Math.abs(m.cx-cx),Math.abs(m.cy-cy))<MILL_GAP){mb=true;break;}
+    for(const m of mazeStore.values())if(Math.max(Math.abs(m.cx-cx),Math.abs(m.cy-cy))<3){mb=true;break;}
+    const ml=mulberry(hash(cx*13+5^SEED,cy*29-11+SEED));
+    for(let i=0;i<n&&!mb;i++){
+      if(ml()<MILL_P){
+        const m=makeMill(cx,cy,ml);
+        const out=g=>g!==sel&&Math.hypot(g.x-m.x,g.y-m.y)<m.rad+g.R;
+        fish=fish.filter(g=>!out(g));
+        for(const [k,arr] of store)store.set(k,arr.filter(g=>!out(g)));
+        break;
+      }
     }
   }
   for(let i=0;i<n;i++){
     const f=makeFish(rnd,(cx+rnd())*C,(cy+rnd())*C);
     // don't spawn inside other fish or inside a maze
-    for(let t=0;t<12&&(overlapsAny(f)||inMaze(f.x,f.y,f.R));t++){f.x=(cx+Math.random())*C;f.y=(cy+Math.random())*C;}
-    if(inMaze(f.x,f.y,f.R))continue;
+    for(let t=0;t<12&&(overlapsAny(f)||inMaze(f.x,f.y,f.R)||inMill(f.x,f.y,f.R));t++){f.x=(cx+Math.random())*C;f.y=(cy+Math.random())*C;}
+    if(inMaze(f.x,f.y,f.R)||inMill(f.x,f.y,f.R))continue;
     fish.push(f);
   }
 }
@@ -267,6 +350,7 @@ function updateChunks(){
   // like a render distance: chunks that leave range are frozen (fish + maze saved exactly as they were)
   // and nothing in them is simulated; coming back restores them. only the loaded area costs anything.
   for(let i=mazes.length-1;i>=0;i--){const m=mazes[i];if(m.cx<x0||m.cx>x1||m.cy<y0||m.cy>y1)mazes.splice(i,1);}
+  for(let i=mills.length-1;i>=0;i--){const m=mills[i];if(m.cx<x0||m.cx>x1||m.cy<y0||m.cy>y1)mills.splice(i,1);}
   const keep=[];
   for(const f of fish){
     const cx=Math.floor(f.x/C),cy=Math.floor(f.y/C);
@@ -283,6 +367,8 @@ function updateChunks(){
     if(st){for(const f of st)fish.push(f);store.delete(key);}
     const mz=mazeStore.get(key);
     if(mz&&!mazes.includes(mz))mazes.push(mz);
+    const ml=millStore.get(key);
+    if(ml&&!mills.includes(ml))mills.push(ml);
   }
   initial=false;
 }
@@ -381,11 +467,13 @@ function physics(dt){
     // how far can any part of this fish move this frame, compared to its thinnest body parts?
     const s=(Math.sqrt(sp2)+Math.abs(f.w)*f.L*0.5)*dt/(0.8*f.rref);
     if(s>need)need=s;
-    if(mazes.length&&inLoaded(f.x,f.y,f.R+100)){const s2=(Math.sqrt(sp2)+Math.abs(f.w)*f.L*0.5)*dt/7;if(s2>needM)needM=s2;}   // near walls: never move more than ~7 units per substep
+    if(mazes.length&&inLoaded(f.x,f.y,f.R+100)){const s2=(Math.sqrt(sp2)+Math.abs(f.w)*f.L*0.5)*dt/7;if(s2>needM)needM=s2;}
+    if(mills.length){const ml=nearLoadedMill(f.x,f.y,f.R+100);if(ml){const s2=(Math.sqrt(sp2)+Math.abs(f.w)*f.L*0.5+Math.abs(ml.w)*ml.len)*dt/7;if(s2>needM)needM=s2;}}   // near walls: never move more than ~7 units per substep
   }
   // substeps: fast flung fish are moved in small steps so they can't tunnel through each other
   const n=Math.max(Math.min(MAXSUB,Math.ceil(need)),Math.min(20,Math.ceil(needM))),h=dt/n;
   for(let st=0;st<n;st++){
+    for(const m of mills)m.a=(m.a+m.w*h)%6.2831853;
     for(const f of fish){
       f.px=f.x;f.py=f.y;
       f.x+=f.vx*h;f.y+=f.vy*h;f.a=(f.a+f.w*h)%6.2831853;f.ca=Math.cos(f.a);f.sa=Math.sin(f.a);
@@ -409,12 +497,17 @@ function physics(dt){
     }
     for(let it=0;it<ITER;it++)for(let i=0;i<pairs.length;i+=2)collide(pairs[i],pairs[i+1]);
     if(mazes.length)for(const f of fish){wallCollide(f);guardWalls(f);}
+    if(mills.length)for(const f of fish)millCollide(f);
   }
   for(const f of fish){
     if(f!==sel){
       let wrapped=false;
       if(f.x<wx0){f.x+=ww;wrapped=true;}else if(f.x>=wx1){f.x-=ww;wrapped=true;}
       if(f.y<wy0){f.y+=wh;wrapped=true;}else if(f.y>=wy1){f.y-=wh;wrapped=true;}
+      if(wrapped)for(const m of mills){   // same for windmills: put it just outside the blades' circle
+        const dx=f.x-m.x,dy=f.y-m.y,d=Math.hypot(dx,dy),r=m.rad+f.R+6;
+        if(d<r){const u=d>1e-6?1/d:0;f.x=m.x+(d>1e-6?dx*u:1)*r;f.y=m.y+(d>1e-6?dy*u:0)*r;}
+      }
       if(wrapped)for(const m of mazes){   // a teleported fish never appears inside a maze: put it just outside
         const pad=f.R+6;
         if(f.x>m.x0-pad&&f.x<m.x0+m.w+pad&&f.y>m.y0-pad&&f.y<m.y0+m.h+pad){
@@ -453,6 +546,17 @@ function draw(){
     for(const m of mazes){
       if(Math.abs(m.x0+m.w/2-cam.x)>hx+m.w/2||Math.abs(m.y0+m.h/2-cam.y)>hy+m.h/2)continue;
       for(const wl of m.walls)ctx.fillRect(wl[0],wl[1],wl[2],wl[3]);
+    }
+  }
+  if(mills.length){
+    ctx.fillStyle='#000';
+    for(const m of mills){
+      if(Math.abs(m.x-cam.x)>hx+m.rad||Math.abs(m.y-cam.y)>hy+m.rad)continue;
+      for(let j=0;j<m.nb;j++){
+        const ang=m.a+j*Math.PI/m.nb,co=Math.cos(ang)*k,si=Math.sin(ang)*k;
+        ctx.setTransform(co,si,-si,co,(m.x-cam.x)*k+W/2*dpr,(m.y-cam.y)*k+H/2*dpr);
+        ctx.fillRect(-m.len,-m.th/2,m.len*2,m.th);
+      }
     }
   }
   for(const f of fish){
