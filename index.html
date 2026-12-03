@@ -476,8 +476,8 @@ function draw(){
 let down=null;
 const keys={};
 function screenToWorld(sx,sy){return [cam.x+(sx-W/2)/cam.z,cam.y+(sy-H/2)/cam.z];}
-function pick(sx,sy){
-  const [wx,wy]=screenToWorld(sx,sy),tol=10/cam.z;
+function findFish(sx,sy,tolPx){
+  const [wx,wy]=screenToWorld(sx,sy),tol=tolPx/cam.z;
   let best=null,bd=1e9;
   for(const f of fish){
     if(Math.hypot(f.x-wx,f.y-wy)>f.R+tol)continue;
@@ -487,26 +487,30 @@ function pick(sx,sy){
       if(d<tol&&d<bd){bd=d;best=f;}
     }
   }
-  sel=best;
+  return best;
 }
+const hitPx=tp=>tp?36:14,movePx=tp=>tp?14:5;
 cv.addEventListener('pointerdown',e=>{
-  cv.setPointerCapture(e.pointerId);
-  if(!down)down={id:e.pointerId,x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,moved:false};
+  try{cv.setPointerCapture(e.pointerId);}catch(_){}
+  const tp=e.pointerType!=='mouse';
+  down={id:e.pointerId,x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,moved:false,tp,hit:findFish(e.clientX,e.clientY,hitPx(tp))};
 });
 cv.addEventListener('pointermove',e=>{
   if(!down||down.id!==e.pointerId)return;
   const dx=e.clientX-down.lx,dy=e.clientY-down.ly;
   down.lx=e.clientX;down.ly=e.clientY;
-  if(!down.moved&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>4){down.moved=true;cv.classList.add('drag');sel=null;}
+  if(!down.moved&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>movePx(down.tp)){down.moved=true;cv.classList.add('drag');sel=null;}
   if(down.moved){cam.x-=dx/cam.z;cam.y-=dy/cam.z;}
 });
 function up(e){
   if(!down||down.id!==e.pointerId)return;
-  if(!down.moved&&e.type==='pointerup')pick(e.clientX,e.clientY);
+  if(!down.moved&&e.type==='pointerup')sel=down.hit||findFish(e.clientX,e.clientY,hitPx(down.tp));
   down=null;cv.classList.remove('drag');
 }
 cv.addEventListener('pointerup',up);
 cv.addEventListener('pointercancel',up);
+cv.addEventListener('lostpointercapture',e=>{if(down&&down.id===e.pointerId){down=null;cv.classList.remove('drag');}});
+addEventListener('blur',()=>{down=null;cv.classList.remove('drag');});
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key==='Escape')sel=null;});
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
 document.getElementById('free').onclick=()=>{sel=null;};
