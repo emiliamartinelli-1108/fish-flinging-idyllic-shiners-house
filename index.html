@@ -427,6 +427,20 @@ function physics(dt){
 }
 
 // ---------- render ----------
+// each fish is drawn as N strips (so the body can bend). the strips are cut once into their own small images with
+// whole-pixel edges (+2px overlap so there are no seams) instead of drawing fractional sub-rectangles of the big sprite
+function stripsFor(sp,N){
+  sp.st=sp.st||{};if(sp.st[N])return sp.st[N];
+  const a=[];
+  for(let i=0;i<N;i++){
+    const x0=Math.round(i*sp.w/N),x1=Math.round((i+1)*sp.w/N),xe=Math.min(sp.w,x1+2);
+    const c=document.createElement('canvas');c.width=xe-x0;c.height=sp.h;
+    c.getContext('2d').drawImage(sp.cv,x0,0,xe-x0,sp.h,0,0,xe-x0,sp.h);
+    a.push({cv:c,x0,x1,xe});
+  }
+  return sp.st[N]=a;
+}
+
 let visCount=0;
 function draw(){
   ctx.setTransform(1,0,0,1,0,0);
@@ -455,15 +469,17 @@ function draw(){
       ctx.drawImage(spr,-f.L/2,-f.h/2,f.L,f.h);
     }else{
       // smooth wiggle: strips sheared to follow a continuous curve
-      const L=f.L,N=Math.min(14,Math.max(7,(len/12)|0)),sw=SW/N,dw=L/N,ov=0.8/k;
-      const ph=f.ph,am=f.amp*L,c=-sn*f.flip,d=cs*f.flip;
-      let yl=Math.sin(ph-4.2)*am;   // tail edge (t=1)
-      for(let i=0;i<N;i++){
-        const t2=1-(i+1)/N,yr=Math.sin(ph-t2*4.2)*am*t2*(0.25+0.75*t2);
-        const xl=-L/2+i*dw,b=(yr-yl)/dw;
-        ctx.setTransform(cs+c*b,sn+d*b,c,d,cs*xl+c*yl+sx,sn*xl+d*yl+sy);
-        ctx.drawImage(spr,i*sw,0,Math.min(sw*(1+ov/dw),SW-i*sw),SH,0,-f.h/2,dw+ov,f.h);
-        yl=yr;
+      const L=f.L,N=Math.min(14,Math.max(7,(len/12)|0)),st=stripsFor(sp,N);
+      const ph=f.ph,am=f.amp*L,c=-sn*f.flip,d=cs*f.flip,u=L/SW;
+      if(isFinite(cs+sn+sx+sy+ph)){
+        let yl=Math.sin(ph-4.2)*am;   // tail edge (t=1)
+        for(let i=0;i<N;i++){
+          const s=st[i],t2=1-s.x1/SW,yr=Math.sin(ph-t2*4.2)*am*t2*(0.25+0.75*t2);
+          const xl=-L/2+s.x0*u,b=(yr-yl)/((s.x1-s.x0)*u);
+          ctx.setTransform(cs+c*b,sn+d*b,c,d,cs*xl+c*yl+sx,sn*xl+d*yl+sy);
+          ctx.drawImage(s.cv,0,-f.h/2,(s.xe-s.x0)*u,f.h);   // whole small image, no sub-rectangle
+          yl=yr;
+        }
       }
     }
     if(f.al<1)ctx.globalAlpha=1;
