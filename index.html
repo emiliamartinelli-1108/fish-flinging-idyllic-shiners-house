@@ -296,12 +296,12 @@ function millCollide(f){
   }
 }
 // ---------- dead shiners ----------
-// like the rare shiners they are scattered through the world: every fish spawn has a 1 in 1500 chance (same as a golden
+// like the rare shiners they are scattered through the world: every fish spawn has a 1 in 6000 chance (4x rarer than a golden
 // shiner; add ?dead=N for N times more) of also spawning a dead emerald shiner. it is born as its chunk is generated, just
 // outside the screen, and bolts across the world at ~2700 units/s heading roughly at the player. nothing stops it (not walls,
 // windmills or other fish). shiners it hits are flung away at up to FASTV, far faster than anything else in the game.
 const DEADK=Math.max(0.1,parseFloat(new URLSearchParams(location.search).get('dead'))||1);
-const DEAD_P=Math.min(1,DEADK/1500);
+const DEAD_P=Math.min(1,DEADK/6000);
 const FASTV=4200;
 const dead=[];
 function spawnDead(x,y,r){
