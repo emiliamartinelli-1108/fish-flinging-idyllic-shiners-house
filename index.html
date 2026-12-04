@@ -296,19 +296,23 @@ function millCollide(f){
   }
 }
 // ---------- dead shiners ----------
-// every so often (about once every 100 s; add ?dead=N for N times more often) a dead emerald shiner shoots across the
-// screen at ~2700 units/s. nothing stops it (not walls, windmills or other fish). shiners it hits are flung away at up to
-// FASTV, which is far faster than anything else in the game can fling them.
+// like the rare shiners they are scattered through the world: every fish spawn has a 1 in 1500 chance (same as a golden
+// shiner; add ?dead=N for N times more) of also spawning a dead emerald shiner. it is born as its chunk is generated, just
+// outside the screen, and bolts across the world at ~2700 units/s heading roughly at the player. nothing stops it (not walls,
+// windmills or other fish). shiners it hits are flung away at up to FASTV, far faster than anything else in the game.
 const DEADK=Math.max(0.1,parseFloat(new URLSearchParams(location.search).get('dead'))||1);
+const DEAD_P=Math.min(1,DEADK/1500);
 const FASTV=4200;
-const dead=[];let deadT=30+Math.random()*30;
-function spawnDead(){
-  const b=BONES[(Math.random()*BONES.length)|0],size=150+Math.random()*60,sc=size/Math.max(b.w,b.h);
+const dead=[];
+function spawnDead(x,y,r){
+  const b=BONES[(r()*BONES.length)|0],size=150+r()*60,sc=size/Math.max(b.w,b.h);
   const Lw=b.w*sc,Hw=b.h*sc,R=(b.R+0.02)*Lw,hx=W/2/cam.z,hy=H/2/cam.z;
-  const ang=Math.random()*6.2831853,dx=Math.cos(ang),dy=Math.sin(ang),fl=Math.random()<0.5?-1:1;
-  const half=Math.abs(dx)*hx+Math.abs(dy)*hy+R+30,off=(Math.random()-0.5)*Math.min(hx,hy)*0.9;
-  const ca=-dx,sa=-dy,n=b.c.length/3,spd=2500+Math.random()*400;   // head (left of the sprite) points the way it travels
-  const d={b,Lw,Hw,R,ca,sa,fl,n,dx,dy,vx:dx*spd,vy:dy*spd,age:0,x:cam.x-dx*half-dy*off,y:cam.y-dy*half+dx*off,
+  // aim at a point near the middle of the screen (random miss of up to ~40% of the view) so it actually crosses what you can see
+  const tx=cam.x+(r()-0.5)*hx*0.8,ty=cam.y+(r()-0.5)*hy*0.8;
+  let ang=Math.atan2(ty-y,tx-x);if(!isFinite(ang))ang=r()*6.2831853;
+  const dx=Math.cos(ang),dy=Math.sin(ang),fl=r()<0.5?-1:1;
+  const ca=-dx,sa=-dy,n=b.c.length/3,spd=2500+r()*400;   // head (left of the sprite) points the way it travels
+  const d={b,Lw,Hw,R,ca,sa,fl,n,dx,dy,vx:dx*spd,vy:dy*spd,age:0,x,y,
     ox:new Float32Array(n),oy:new Float32Array(n),pcx:new Float32Array(n),pcy:new Float32Array(n),cr:new Float32Array(n)};
   for(let i=0;i<n;i++){
     const uu=b.c[i*3]*Lw,vv=b.c[i*3+1]*Lw;
@@ -399,6 +403,10 @@ function spawnChunk(cx,cy){
         break;
       }
     }
+  }
+  if(!initial){   // dead shiners: own random stream so the fish layout is unchanged; none at the very start
+    const dr=mulberry(hash(cx*53+3^SEED,cy*19-7+SEED));
+    for(let i=0;i<n;i++)if(dr()<DEAD_P){spawnDead((cx+dr())*C,(cy+dr())*C,dr);break;}
   }
   for(let i=0;i<n;i++){
     const f=makeFish(rnd,(cx+rnd())*C,(cy+rnd())*C);
@@ -504,9 +512,8 @@ const gk=(cx,cy)=>cx*67108864+cy;
 function physics(dt){
   const wx0=rect.x0*C,wx1=(rect.x1+1)*C,wy0=rect.y0*C,wy1=(rect.y1+1)*C;
   const ww=wx1-wx0,wh=wy1-wy0;
-  // dead shiners: a new one every so often, removed once they have crossed the screen
-  deadT-=dt;if(deadT<=0){spawnDead();deadT=(60+Math.random()*80)/DEADK;}
-  for(let i=dead.length-1;i>=0;i--){const p=dead[i];p.age+=dt;const along=(p.x-cam.x)*p.dx+(p.y-cam.y)*p.dy;if(along>Math.hypot(W/2/cam.z,H/2/cam.z)+p.R+60||p.age>10)dead.splice(i,1);}
+  // dead shiners are gone once they leave the loaded world (or after 20 s)
+  for(let i=dead.length-1;i>=0;i--){const p=dead[i];p.age+=dt;if(p.x<wx0-300||p.x>wx1+300||p.y<wy0-300||p.y>wy1+300||p.age>20)dead.splice(i,1);}
   // behaviour / steering once per frame
   let need=1,needM=0,fastNow=false;
   for(const f of fish){
